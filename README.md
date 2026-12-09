@@ -18,6 +18,12 @@ It's a native (SwiftForth + raylib, no browser) reimplementation of the
 <img src="docs/fingers.png"   width="49%" alt="spiral haiku">
 </p>
 
+## Demo
+
+[![Forth Haiku demo video](https://img.youtube.com/vi/jcWpzIMN3wI/maxresdefault.jpg)](https://youtu.be/jcWpzIMN3wI)
+
+▶ Watch it run: https://youtu.be/jcWpzIMN3wI
+
 ## Example
 
 `salon/minimal.forth`:
