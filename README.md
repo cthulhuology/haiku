@@ -1,0 +1,119 @@
+# Forth Haiku — native GPU shaders
+
+Render [Forth Salon](https://forthsalon.appspot.com/) style **Forth haikus** as
+native GPU shaders. A haiku is a tiny stack program evaluated once per pixel to
+produce a colour; this project compiles it to a GLSL fragment shader **in pure
+Forth** and runs it full-screen through [raylib](https://www.raylib.com/), with
+hot reload and the ability to download haikus straight from the web.
+
+It's a native (SwiftForth + raylib, no browser) reimplementation of the
+`Forth → GLSL` pipeline the browser Forth-Haiku / Forth Salon use.
+
+<p>
+<img src="docs/invaders.png"  width="49%" alt="SPACE INVADERS haiku">
+<img src="docs/torus.png"     width="49%" alt="3D wire torus haiku">
+</p>
+<p>
+<img src="docs/amiga.png"     width="49%" alt="Amiga Boing Ball haiku">
+<img src="docs/fingers.png"   width="49%" alt="spiral haiku">
+</p>
+
+## Example
+
+`salon/minimal.forth`:
+
+```forth
+x y t sin 2 / 0.5 +
+```
+
+Leaves three values on the stack (red = x, green = y, blue = an animated
+`sin(t)/2 + 0.5`) → an animated gradient.
+
+```sh
+./haiku salon/minimal.forth     # edit the file while it runs: hot reload. Esc/Q to quit.
+```
+
+## How it works
+
+A haiku compiles inside a `[glsl … glsl]` block that swaps the Forth search
+order (mirroring the `[x86 … x86]` trick in `asm/x86_64.f`), so the haiku words
+(`x`, `+`, `z*`, `if` …) are real Forth words in a `glsl` wordlist. Running them
+emits GLSL into a buffer; a custom numeric *recognizer* turns literals into GLSL
+floats; `:`/`;` and `( )`/`\` comments come free from Forth itself. The result is
+a GLSL 330 fragment shader handed to raylib's `LoadShaderFromMemory`, drawn on a
+full-screen quad. See **DESIGN.md** for the full architecture and **gotcha.md**
+for the hard-won lessons.
+
+## Dependencies
+
+- **[SwiftForth](https://www.forth.com/swiftforth/)** (`sf` / `sf64` on your PATH)
+- **libraylib** and **libcurl** shared libraries
+- Sibling Forth repos (all github.com/cthulhuology), expected under `~/forth/`:
+  - [`ffi.f`](https://github.com/cthulhuology/ffi.f) — SysV FFI/struct support
+  - [`raylib.f`](https://github.com/cthulhuology/raylib.f) — raylib bindings
+  - [`curl.f`](https://github.com/cthulhuology/curl.f) — libcurl bindings (web download)
+
+> **Layout note:** `raylib.f` currently uses absolute `~/forth/...` include paths
+> (e.g. it loads `~/forth/ffi/ffi.f`), so the whole set is expected under
+> `~/forth/`, and `ffi.f` must be cloned into a directory named `ffi`. On a
+> non-`dave` account you may need to adjust those paths in `raylib.f`.
+
+## Install
+
+```sh
+# system libs (Debian/Ubuntu names shown; use your package manager)
+sudo apt install libraylib-dev libcurl4-openssl-dev
+# ...and install SwiftForth from forth.com
+
+mkdir -p ~/forth && cd ~/forth
+git clone https://github.com/cthulhuology/ffi.f ffi     # note: cloned as 'ffi'
+git clone https://github.com/cthulhuology/raylib.f
+git clone https://github.com/cthulhuology/curl.f
+git clone https://github.com/cthulhuology/haiku         # this repo
+
+cd haiku && make                                        # builds ./haiku
+```
+
+## Usage
+
+```sh
+./haiku salon/invaders.forth                            # a local haiku file
+./haiku https://forthsalon.appspot.com/haiku-view/<id>  # a Forth Salon page
+./haiku https://host/path/some.forth                    # any raw-text haiku URL
+```
+
+- **Hot reload** — edit the haiku file while it runs and the shader rebuilds.
+- **Esc** or **Q** quits.
+- A Forth Salon `haiku-view` URL is HTML; the runner extracts the source from the
+  page's hidden `<textarea>` and unescapes it. A raw `.forth` URL passes through.
+
+## Examples (`salon/`)
+
+| file | what it is |
+|------|------------|
+| `minimal`   | animated gradient |
+| `lightdrop` | coloured light gradient |
+| `candy`     | flowing candy stripes |
+| `invaders`  | Space Invaders grid + ship + bullet |
+| `fingers` / `eyes` | hypnotic spirals |
+| `torus`     | 3D wireframe torus (complex `z*`) |
+| `planet`    | spaceship over a scrolling landscape |
+| `amiga`     | the Amiga Boing Ball |
+| `kolovrat`  | centred radial sun |
+
+Plus `primrose.forth`, `larson.forth`, `test.forth` in the repo root.
+
+## Word support
+
+Implements the full [Forth Salon word list](https://forthsalon.appspot.com/word-list):
+inputs (`x y t dt mx my button buttons`), memory (`@ !`), the stack, comparison,
+logic and arithmetic words, math (`sin cos tan log exp sqrt floor ceil abs
+atan2 pow ** mod negate pi`), complex (`z+ z*`), control flow (`if else then`),
+`:`/`;` and comments.
+
+Not yet wired up (compile with a warning, no texture/audio source):
+`sample`, `bwsample`, `audio`. `random` currently emits `0.0` (GLSL has no RNG).
+
+## License
+
+MIT — see [LICENSE](LICENSE).

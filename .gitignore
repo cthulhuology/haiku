@@ -1,0 +1,9 @@
+# build artifact (PROGRAM output of main.f)
+/haiku
+
+# scratch screenshots in the repo root (docs/*.png are tracked)
+/*.png
+
+# editor / OS cruft
+*.swp
+.DS_Store
