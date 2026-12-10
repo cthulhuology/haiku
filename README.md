@@ -57,12 +57,17 @@ for the hard-won lessons.
 - Sibling Forth repos (all github.com/cthulhuology), expected under `~/forth/`:
   - [`ffi.f`](https://github.com/cthulhuology/ffi.f) — SysV FFI/struct support
   - [`raylib.f`](https://github.com/cthulhuology/raylib.f) — raylib bindings
-  - [`curl.f`](https://github.com/cthulhuology/curl.f) — libcurl bindings (web download)
+  - [`curl.f`](https://github.com/cthulhuology/curl.f) — libcurl bindings + the
+    `need` package manager (see below)
 
-> **Layout note:** `raylib.f` currently uses absolute `~/forth/...` include paths
-> (e.g. it loads `~/forth/ffi/ffi.f`), so the whole set is expected under
-> `~/forth/`, and `ffi.f` must be cloned into a directory named `ffi`. On a
-> non-`dave` account you may need to adjust those paths in `raylib.f`.
+> **Dependency resolution:** the build no longer uses hard-coded include paths.
+> `build.f` bootstraps the `need` package manager from `curl.f/pkg.f` and pulls
+> its dependencies by name (`need cthulhuology/raylib.f/linux/raylib.f`, etc.).
+> `need` prefers your local checkout in `~/forth/<repo>`, falling back to a cache
+> in `~/.forth-pkg/` that it fills by downloading from github. So you only need
+> `curl.f` checked out to bootstrap — the rest is fetched on demand — and the
+> build works from any directory, on any account. Clone the repos under their
+> real names (no `ffi` rename). See `curl.f`'s README for details.
 
 ## Install
 
@@ -72,10 +77,13 @@ sudo apt install libraylib-dev libcurl4-openssl-dev
 # ...and install SwiftForth from forth.com
 
 mkdir -p ~/forth && cd ~/forth
-git clone https://github.com/cthulhuology/ffi.f ffi     # note: cloned as 'ffi'
-git clone https://github.com/cthulhuology/raylib.f
-git clone https://github.com/cthulhuology/curl.f
+git clone https://github.com/cthulhuology/curl.f        # provides the `need` package manager
 git clone https://github.com/cthulhuology/haiku         # this repo
+
+# ffi.f and raylib.f are fetched on demand by `need` into ~/.forth-pkg/,
+# or clone them under ~/forth/ too if you want local working copies:
+#   git clone https://github.com/cthulhuology/ffi.f
+#   git clone https://github.com/cthulhuology/raylib.f
 
 cd haiku && make                                        # builds ./haiku
 ```
