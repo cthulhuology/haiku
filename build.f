@@ -10,12 +10,16 @@
 empty
 only forth also definitions
 
-\ raylib.f and curl.f are expected as sibling checkouts (see README.md).
-\ Build from this directory:  make   (or:  sf64 build.f )
-include ../raylib.f/linux/raylib.f
+\ Dependencies are resolved by the `need` package manager (curl.f/pkg.f):
+\ a local checkout in ~/forth wins, otherwise the file is fetched from
+\ github.  Build from anywhere:  make   (or:  sf64 build.f )
+[defined] need 0= [if]
+   $HOME zcount pad zplace  s" /forth/curl.f/pkg.f" pad zappend  pad zcount included
+[then]
+need cthulhuology/raylib.f/linux/raylib.f
 /raylib
-include haiku.f
-include ../curl.f/curl.f
+need cthulhuology/haiku/haiku.f
+need cthulhuology/curl.f/curl.f
 
 512 constant WIN
 
@@ -132,7 +136,6 @@ variable dllen
    r@ dllen +!  r> ;
 ' (dl-cb) 0 CALLBACK: dl-cb
 0 value dl-cl
-z" /tmp/haiku-dl.forth" constant dl-path
 
 : fetch ( zurl -- )                     \ download URL body into dlbuf
    0 dllen !
@@ -172,11 +175,22 @@ variable s2len
    nip -                                           \ ( content-addr content-len )
    0 s2len !  decode  src2 s2len @ ;
 
-: save-src ( a u -- )                   \ write (a u) to the temp haiku file
-   dl-path zcount w/o create-file throw >r
-   r@ write-file throw  r> close-file throw ;
+: run-mem ( a u -- )                    \ compile haiku source from memory and run
+   2>r
+   shd 64 erase  u-mem 16 floats erase
+   WIN WIN z" forth haiku" InitWindow
+   60 SetTargetFPS
+   2r> ['] compile-haiku catch if
+      drop  shd 64 erase  ." haiku compile failed" cr
+   else
+      shd 0 shaderz LoadShaderFromMemory drop  locate-uniforms
+      ." haiku loaded from url" cr
+   then
+   begin  set-uniforms  scene  quit? until
+   shd IsShaderValid if shd UnloadShader then
+   CloseWindow ;
 : run-url ( zurl -- )
-   fetch  dlbuf dllen @ extract  save-src  dl-path zcount run ;
+   fetch  dlbuf dllen @ extract  run-mem ;
 
 \ Turnkey entry: first argument is a haiku file path or an http(s) URL.
 : url? ( a u -- flag ) s" ://" search nip nip ;   \ has a scheme -> URL
