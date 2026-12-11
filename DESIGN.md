@@ -142,11 +142,16 @@ Status (implemented, working on GPU):
     all core words, if/else/then with branch reconciliation, state-aware literal
     recognizer so literals work inside colon defs, and a comment/newline strip
     pass so colon definitions can span multiple source lines).  compile-haiku.
-  - build.f   -- raylib runner: LoadShaderFromMemory, per-frame uniforms,
-    full-screen draw, GetFileModTime hot reload, quit on Esc/Q.  Also downloads
-    and runs haikus from the web via libcurl (../curl.f).  Builds a turnkey
-    binary (` ' main 'main !  PROGRAM haiku  bye `):
+  - build.f   -- raylib runner: LoadShaderFromMemory, per-frame uniforms
+    (`time_val` is local seconds since midnight; `random` is the salon seed
+    hash), full-screen draw, GetFileModTime hot reload, quit on Esc/Q.  A
+    directory plays every `*.forth` in catalog order as a slideshow.
+    `--samples` writes a PNG for each haiku that does not have one yet.
+    Also downloads and runs haikus from the web via libcurl (../curl.f).
+    Builds a turnkey binary (` ' main 'main !  PROGRAM haiku  bye `):
         ./haiku primrose.forth
+        ./haiku salon                 (slideshow)
+        ./haiku --samples salon
         ./haiku https://host/raw/some.forth      (any raw-text haiku URL)
     Interactive:  sf64 build.f ... but note build.f now ends by building the
     binary; comment that line out to poke at words from the prompt.
@@ -177,8 +182,17 @@ Status (implemented, working on GPU):
   needs RAW haiku text; Forth Salon's haiku-view pages are HTML, so copy their
   source into a file (see salon/) or host a raw version.
 
-  Remaining limitations: `random` emits 0.0; audio/sample words are not ported;
-  unknown tokens become 0.0 (matches the JS compiler).  See gotcha.md.
+  Remaining limitations: `sample`, `bwsample`, and `audio` are still stubs
+  (no texture or audio source). Unknown tokens become 0.0 (matches the JS
+  compiler). A wide Forth Salon canvas stretches the longer side past 1;
+  this runner uses square windows, so `x` and `y` stay 0..1. `t` is local
+  seconds since midnight and `random` is the salon hash (gotcha.md #14).
+  `dt` is the frame delta and does not go negative at midnight.
+  An `if`/`else` whose branches leave different stack depths, or an
+  `if` with no `then`, is rejected. Haikus that hit that, call `audio`,
+  or render as a solid color are not in `salon/`.
+  salon/ is the public gallery with those left out; salon/catalog.tsv is
+  the index (file, author, page, word usage). 2686 pages, 2499 programs.
 
 Open questions / risks:
   - Recognizer plumbing: confirm the SwiftForth recognizer API (recognizers.f:

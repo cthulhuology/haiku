@@ -92,12 +92,16 @@ cd haiku && make                                        # builds ./haiku
 
 ```sh
 ./haiku salon/invaders.forth                            # a local haiku file
+./haiku salon                                          # play salon/*.forth in gallery order
+./haiku salon 12                                       # same, 12 seconds on each haiku
+./haiku --samples salon                                # write missing salon/samples/*.png
 ./haiku https://forthsalon.appspot.com/haiku-view/<id>  # a Forth Salon page
 ./haiku https://host/path/some.forth                    # any raw-text haiku URL
 ```
 
 - **Hot reload** — edit the haiku file while it runs and the shader rebuilds.
-- **Esc** or **Q** quits.
+- **Esc** or **Q** quits. In the slideshow, **Right** / **N** skips ahead, **Left** / **P** goes back, **Space** pauses, **F11** is fullscreen.
+- Each haiku stays up for 8 seconds unless you pass a different dwell.
 - A Forth Salon `haiku-view` URL is HTML; the runner extracts the source from the
   page's hidden `<textarea>` and unescapes it. A raw `.forth` URL passes through.
 
@@ -117,6 +121,13 @@ cd haiku && make                                        # builds ./haiku
 
 Plus `primrose.forth`, `larson.forth`, `test.forth` in the repo root.
 
+The rest of `salon/` is the public Forth Salon gallery without the haikus
+that call `audio`, that this compiler rejects, or that render as a solid
+color (2686 pages, 2499 programs).
+`salon/catalog.tsv` maps each gallery page to its file, author, and which
+words it uses. The short names in the table are those same haikus, already
+cleaned up. Identical programs share one file.
+
 ## Word support
 
 Implements the full [Forth Salon word list](https://forthsalon.appspot.com/word-list):
@@ -125,8 +136,12 @@ logic and arithmetic words, math (`sin cos tan log exp sqrt floor ceil abs
 atan2 pow ** mod negate pi`), complex (`z+ z*`), control flow (`if else then`),
 `:`/`;` and comments.
 
+`t` is local seconds since midnight, with a fractional second, matching Forth
+Salon. `random` is the salon's per-pixel hash (a `seed` chained through `gsin`,
+time, and the pixel). `dt` is the frame delta.
+
 Not yet wired up (compile with a warning, no texture/audio source):
-`sample`, `bwsample`, `audio`. `random` currently emits `0.0` (GLSL has no RNG).
+`sample`, `bwsample`, `audio`.
 
 ## License
 

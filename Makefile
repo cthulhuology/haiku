@@ -10,7 +10,13 @@ haiku: build.f haiku.f
 run: haiku
 	./haiku salon/invaders.forth
 
+show: haiku
+	./haiku salon
+
+samples: haiku
+	./haiku --samples salon
+
 clean:
 	rm -f haiku
 
-.PHONY: run clean
+.PHONY: run show samples clean

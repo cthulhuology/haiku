@@ -40,21 +40,28 @@ variable plen
    pool plen @ +  dup >r  swap dup >r  move
    r> dup plen +!  r> swap ;
 
-4096 cells constant vmax
-create vstk vmax allot                \ data-stack model: entries of (addr len)
+\ Cell count, not a byte count.  `4096 cells` is 8x too big on 64-bit
+\ and the old check let vpush run off the end of vstk (a segfault that
+\ then poisons every later compile in the process).
+4096 constant vcells
+create vstk vcells cells allot        \ data-stack model: entries of (addr len)
 variable vsp                          \ cell index
 : vdepth ( -- n ) vsp @ 2/ ;
-: vpush ( a u -- ) vsp @ vmax 2 - u> abort" value stack overflow"
+: vpush ( a u -- ) vsp @ vcells 2 - u> abort" value stack overflow"
    intern  vsp @ cells vstk + 2!  2 vsp +! ;
-: vpop ( -- a u ) vsp @ 0= abort" value stack underflow"
+\ An empty model stack pops 0.0.  Salon does the same with a JS pop of
+\ `undefined`, and plenty of haikus start with a bare `audio` or `drop`.
+: vpop ( -- a u )
+   vsp @ 0= if s" 0.0" exit then
    -2 vsp +!  vsp @ cells vstk + 2@ ;
 
-1024 cells constant rmax
-create rstk rmax allot                \ return-stack model
+1024 constant rcells
+create rstk rcells cells allot        \ return-stack model
 variable rsp
-: rpush ( a u -- ) rsp @ rmax 2 - u> abort" return stack overflow"
+: rpush ( a u -- ) rsp @ rcells 2 - u> abort" return stack overflow"
    rsp @ cells rstk + 2!  2 rsp +! ;
-: rpop ( -- a u ) rsp @ 0= abort" return stack underflow"
+: rpop ( -- a u )
+   rsp @ 0= if s" 0.0" exit then
    -2 rsp +!  rsp @ cells rstk + 2@ ;
 
 \ ---------------------------------------------------------------------
@@ -84,6 +91,15 @@ variable cdepth                        \ control-flow nesting (used by if/else/t
 : new-shader ( -- ) 0 shlen !  0 vsp !  0 rsp !  0 plen !  0 #tmp !  0 cdepth ! ;
 : save-rec ( -- ) action-of rec-forth saved-rec ! ;
 : rest-rec ( -- ) saved-rec @ is rec-forth ;
+\ ?UNIQUE calls /WARNING, which turns the warning mask back on, so clearing
+\ the mask does not stick.  Clear the %REDEF bit in the bitmap instead.
+\ Haikus redefine x and y on purpose.
+variable saved-bitmap
+: quiet-redef ( -- )
+   warning cell+ @  saved-bitmap !
+   warning cell+ @  %redef invert and  warning cell+ ! ;
+: restore-redef ( -- )
+   saved-bitmap @  warning cell+ ! ;
 
 \ Each haiku gets a FRESH wordlist searched BEFORE glsl, and its colon
 \ definitions compile into it.  That makes `: x x 4 * ;` actually redefine x
@@ -93,14 +109,32 @@ variable cdepth                        \ control-flow nesting (used by if/else/t
 \ haiku so redefinitions don't leak between haikus.  (Forth !/@ captured here
 \ before the primitives shadow them.)
 variable hwl  variable saved-cur
+\ Forth stays out of the search order while a haiku runs.  Otherwise a
+\ token like `i`, `j`, `time` or `begin` executes the SwiftForth word
+\ instead of becoming 0.0 the way the salon compiler does.
+32 constant order-max
+create order-save order-max cells allot
+variable order-n
+: save-order ( -- )
+   get-order dup order-max > abort" search order too deep"
+   dup order-n !
+   0 ?do order-save i cells + ! loop ;
+: restore-order ( -- )
+   order-n @ 0= if exit then
+   order-n @ 0 ?do
+      order-save order-n @ i - 1- cells + @
+   loop
+   order-n @ set-order
+   0 order-n ! ;
 : open-order ( -- )
+   save-order
    get-current saved-cur !
    wordlist hwl !
-   glsl +order  hwl @ +order          \ order: hwl, glsl, ...
+   glsl hwl @ 2 set-order              \ search hwl, then glsl
    hwl @ set-current ;                 \ haiku defs land in hwl
 : close-order ( -- )
    saved-cur @ set-current
-   hwl @ -order  glsl -order ;
+   restore-order ;
 : shlen@ ( -- u ) shlen @ ;
 : shader-end ( -- a ) shader shlen @ + ;   \ Forth + (before it is shadowed)
 
@@ -202,6 +236,7 @@ create litbuf 64 allot
    s" float load(float a){int ai=int(mod(floor(a),16.0));for(int i=0;i<16;++i){if(i==ai)return memory[i];}return 0.0;}" g, nl
    s" void store(float v,float a){int ai=int(mod(floor(a),16.0));for(int i=0;i<16;++i){if(i==ai)memory[i]=v;}}" g, nl
    s" void main(){" g, nl
+   s" float seed=0.0;" g, nl
    s" for(int i=0;i<16;++i){memory[i]=memory_val[i];}" g, nl ;
 
 : emit-rgba ( -- )                    \ top <=4 model values -> finalColor
@@ -253,6 +288,7 @@ variable finaloff
 : snapbase     ( fidx -- a ) snapcells * cells c-vsnap + ;
 : snap2base    ( fidx -- a ) snapcells * cells c-vsnap2 + ;
 : cpcells ( src n dst -- ) >r cells r> swap move ;
+: ?snap ( n -- n ) dup snapcells u> abort" branch stack too deep" ;
 
 create declbuf 2048 allot  variable decllen
 create fxAbuf  2048 allot  variable fxAlen
@@ -283,7 +319,7 @@ variable ob
    shlen@  cdepth @ c-ifoff-at !
    s" if ((" g,  sa 2@ g,  s" )!=0.0) {" g, nl
    0  cdepth @ c-haselse-at !
-   vstk  vsp @  cdepth @ snapbase  cpcells
+   vstk  vsp @ ?snap  cdepth @ snapbase  cpcells
    vsp @  cdepth @ c-vd-at !
    1 cdepth +! ;
 
@@ -293,7 +329,7 @@ variable ob
    shlen@  fi @ c-elseoff-at !
    s" } else {" g, nl
    1  fi @ c-haselse-at !
-   vstk  vsp @  fi @ snap2base  cpcells
+   vstk  vsp @ ?snap  fi @ snap2base  cpcells
    vsp @  fi @ c-vd2-at !
    fi @ c-vd-at @  vsp !                 \ restore entry stack for else branch
    fi @ snapbase  vsp @  vstk  cpcells ;
@@ -368,7 +404,14 @@ variable pstate                        \ 0 normal, 1 line comment, 2 paren comme
 : dt s" time_delta_val" vpush ;
 : buttons s" button_val" vpush ;
 : pi s" 3.141592653589793" vpush ;
-: random s" 0.0" vpush ;
+\ Forth Salon rewrites random() into this hash, then renames sin->gsin.
+\ seed starts at 0 (WebGL leaves the local unset; drivers zero it).
+\ x/y match tpos on a square canvas: 0 at the bottom-left, 1 at the top-right.
+: random
+   newtmp vt 2!
+   head
+   s" (seed=fract(gsin(104053.0*seed+mod(time_val,100003.0)+101869.0*(gl_FragCoord.x/resolution.x)+102533.0*(gl_FragCoord.y/resolution.y))*103723.0))" g,
+   tail ;
 : button  vpop sa 2!  newtmp vt 2!
    head  s" hasbit(button_val, " g, sa 2@ g, s" )" g,  tail ;
 
@@ -447,17 +490,39 @@ variable pstate                        \ 0 normal, 1 line comment, 2 paren comme
    newtmp vt 2!  head s" (" g, zw4 2@ g, s"  * " g, zw1 2@ g, s"  + " g, zw3 2@ g, s"  * " g, zw2 2@ g, s" )" g, tail ;
 
 \ ---------------------------------------------------------------------
+\ Defining words.  Salon implements `:` / `;` and turns every other
+\ unknown token into 0.0.  Forth stays out of the haiku search order
+\ (otherwise `i`, `time`, `begin`, ... run the host words), so these
+\ two are republished here.  They live in the package wordlist, which
+\ is searched; the xts were captured before this definition so the
+\ wrappers call the host colon, not themselves.
+\ ---------------------------------------------------------------------
+
+' : constant forth-colon
+' ; constant forth-semi
+' [ constant forth-[
+: : forth-colon execute ;
+: ; forth-semi execute ; immediate
+
+\ ---------------------------------------------------------------------
 \ Public interface.
 \ ---------------------------------------------------------------------
 
 \ Runtime guts, shared by the immediate brackets and compile-haiku.
-: (open)  open-order  save-rec  ['] glsl-recs is rec-forth  new-shader  prefix ;
-: (close) emit-rgba  rest-rec  close-order ;
+\ forth-[ forces interpret state.  A haiku with an unclosed `:` leaves
+\ STATE compiling; the next evaluate would compile into that definition.
+: (open)  forth-[ execute  quiet-redef  open-order  save-rec  ['] glsl-recs is rec-forth  new-shader  prefix ;
+: (close) emit-rgba  rest-rec  close-order  forth-[ execute  restore-redef ;
 
 public
 
 : [glsl ( -- ) (open)  ; immediate   \ interactive: [glsl <haiku> glsl]
 : glsl] ( -- ) (close) ; immediate
+
+\ evaluate failed after (open).  Drop the partial shader and put the
+\ search order back.  Defined without if/drop/>r: those names are the
+\ haiku primitives here, not Forth's.
+: haiku-cleanup ( -- ) rest-rec close-order forth-[ execute restore-redef ;
 
 \ Compile a haiku source string to GLSL (left in the shader buffer).
 : compile-haiku ( a u -- ) strip  (open)  evaluate  (close) ;

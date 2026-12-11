@@ -232,13 +232,69 @@ so they must be defined before those names are shadowed (see #1).
 This is also why `: 2dup over over ;` and friends in some haikus are harmless -- they
 now really do redefine, but to the same thing.
 
+## 14. Salon's `t` is seconds since midnight
+
+Forth Salon's `GetTime()` packs local hours, minutes, seconds and milliseconds
+into seconds since midnight. It is not a stopwatch. `dt` there is the
+difference of successive readings, and that difference goes negative at
+midnight.
+
+`build.f` writes the same clock into `time_val`: `gettimeofday` plus
+`localtime`, so the value is local seconds since midnight with a fractional
+second. `dt` is raylib's `GetFrameTime` (the frame delta) and stays
+non-negative across midnight. raylib's own `GetTime()` is only the slideshow
+dwell clock.
+
+`sin` / `cos` / `tan` go through `gsin` / `gcos` / `gtan`
+(`sin(mod(v, 2π))`). Salon rewrites `random()` into a seed hash and then
+renames every `sin` to `gsin`, so the hash uses `gsin` too. `seed` is a local
+that WebGL leaves unset; drivers zero it, and the shader here sets
+`float seed=0.0`. On a square window the pixel term matches salon's `tpos`
+(0 at the bottom-left, 1 at the top-right):
+
+```
+seed = fract(gsin(104053.0*seed + mod(time_val, 100003.0)
+            + 101869.0*x + 102533.0*y) * 103723.0)
+```
+
+A wide salon canvas stretches the longer side past 1. This runner's windows
+are square (512 and 800), so `x` and `y` stay in 0..1.
+
+## 15. Forth stays out of the haiku search order
+
+Salon turns unknown tokens into `0.0`, including host words like `i`, `time`
+and `begin`. Those stay out of the search order (`open-order` is the fresh
+haiku wordlist, then `glsl`). Two host words are republished, because salon
+really does implement them: `:` and `;` (`forth-colon` / `forth-semi`).
+Without that, a haiku's definitions never start, every name is pushed as
+`0.0`, and a long word list walks off the model stack.
+
+The model stack is a cell array. Its overflow check has to compare against
+the cell count. Comparing against `4096 cells` (a byte count) let `vpush`
+write past `vstk`. That segfault is catchable as an exception and then the
+rest of the process is dead, so a gallery run turns into a flood of
+failures. Same class of bug on the return stack. An `if` snapshot that is
+deeper than `snapcells` aborts instead of writing past the snapshot row.
+
+An unclosed `:` leaves SwiftForth in compile state. `(open)` and
+`haiku-cleanup` force interpret state (`forth-[`) so the next haiku is not
+compiled into that definition. Each compile clears the `%REDEF` warning
+bit (the mask does not stick: `?UNIQUE` calls `/WARNING`) so a deliberate
+`: x` redefinition does not print `isn't unique`.
+
+`if`/`else`/`then` still refuse unequal branch depths (`branch stack depth
+mismatch`), which is what salon's stack optimizer calls BOGUS. An `if`
+with no `then` produces GLSL the driver rejects. Haikus that hit either
+case are not kept in `salon/`.
+
 ## Design notes that paid off
 
 - **The `[glsl ... glsl]` search-order trick** (mirroring `[x86 ... x86]`) plus a
   custom **recognizer** for literals meant we never wrote a tokenizer, a dictionary,
   or a separate optimizer pass. Forth's own interpreter does the parsing; each haiku
   word emits GLSL and shuffles a compile-time value stack, which *is* the optimizer's
-  temp-variable output. Colon definitions come free from Forth's `:`/`;`.
+  temp-variable output. Colon definitions are Forth's `:`/`;`, republished into
+  the haiku search order (see #15).
 
 - **Unknown token -> `0.0`** (a third recognizer after word lookup) matches the JS
   compiler's `parseFloat -> NaN -> "0.0"` and lets haikus reference undefined names

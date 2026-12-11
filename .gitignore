@@ -4,6 +4,9 @@
 # scratch screenshots in the repo root (docs/*.png are tracked)
 /*.png
 
+# generated stills: ./haiku --samples salon
+salon/samples/
+
 # editor / OS cruft
 *.swp
 .DS_Store
